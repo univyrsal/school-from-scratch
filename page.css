@@ -1,7 +1,10 @@
 /* Shared styles for every menu page and 404.html. */
 :root {
-  --bg: #000;
-  --fg: #fff;
+  /* The colors from settings.md, until it arrives (pagestart.js puts in the
+     ones this device saw last time). */
+  --bg: #fffef7;
+  --fg: #0b1105;
+  --accent: #dfeac0;
   --heading-font: 'Lora', Georgia, serif;
   --heading-weight: 600;
   --body-font: 'Quicksand', 'Segoe UI', sans-serif;
@@ -17,6 +20,16 @@ html, body {
   font-family: var(--body-font);
   font-weight: var(--body-weight);
 }
+/* The page stays out of sight until it's ready (page.js adds page-ready once
+   the settings, fonts and words are in), so it's never seen half-made: in a
+   stand-in font, or with its words or menu still to come. Only the
+   background shows meanwhile. Should that ever take more than 3 seconds, the
+   page shows anyway. */
+html:not(.page-ready) body {
+  opacity: 0;
+  animation: show-page-anyway 0s linear 3s forwards;
+}
+@keyframes show-page-anyway { to { opacity: 1; } }
 /* The scrollbar down the side is hidden unless SHOW_SCROLLBAR turns it on.
    Hidden is the way round that needs no waiting: the page starts this way
    and the class is added only if the setting asks for it, so the bar never

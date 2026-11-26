@@ -28,9 +28,12 @@
     left: 0;
     top: 0;
     border: 0;
-    background: #ffffff;
+    background: var(--page-bg, #fffef7);
     transform-origin: 0 0;
+    /* Until it's been given the phone's size (from settings.md). */
+    visibility: hidden;
   }
+  #phone.sized { visibility: visible; }
   #label { margin: 0; text-align: center; }
 </style>
 </head>
@@ -45,6 +48,12 @@
   // The page to show: what's after the # (the page that sent us here).
   const start = decodeURIComponent(location.hash.slice(1)) || '/';
   let width = 390, height = 844, on = true;
+  // The screen in the site's own background color while its page loads
+  // (as last seen: pagestart.js), rather than white.
+  try {
+    const colors = JSON.parse(localStorage.getItem('sfs-colors') || 'null');
+    if (colors && colors.bg) document.documentElement.style.setProperty('--page-bg', colors.bg);
+  } catch (e) { /* no storage */ }
 
   const read = (code, name) => {
     const m = new RegExp('^\\s*' + name + '\\s*=\\s*([^\\n]+)', 'm').exec(code);
@@ -59,11 +68,17 @@
       if (w >= 200) width = w;
       if (h >= 200) height = h;
       on = read(code, 'PHONE_PREVIEW') === 'true';
+      // Noted down, so the next page goes straight to the frame or doesn't
+      // (phonepreview.js).
+      if (text) {
+        try { localStorage.setItem('sfs-phone-preview', on ? 'on' : 'off'); } catch (e) { /* no storage */ }
+      }
       // Turned off: back to the page itself.
       if (!on && text) { location.replace(start); return; }
       phone.width = width;
       phone.height = height;
       fit();
+      phone.classList.add('sized');
       phone.src = start;
     });
 

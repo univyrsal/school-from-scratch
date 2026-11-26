@@ -24,13 +24,22 @@
   const local = host === 'localhost' || host === '[::1]' || /^(127|10)\./.test(host) || /^192\.168\./.test(host) || host.endsWith('.local');
   if (!local || /^\/admin(\/|$)/.test(location.pathname)) return;
   if (matchMedia('(hover: none) and (pointer: coarse)').matches) return;
+  // Off to the frame, with the page's background turned the frame page's
+  // grey meanwhile, so the page itself is never seen on the way.
+  const toFrame = () => {
+    document.documentElement.style.background = '#d9d9d9';
+    location.replace('phone.html#' + encodeURIComponent(location.pathname + location.hash));
+  };
+  // On last time: straight to the frame, without waiting for settings.md.
+  // (phone.html reads it, and comes back here if it's been turned off.)
+  try {
+    if (localStorage.getItem('sfs-phone-preview') === 'on') { toFrame(); return; }
+  } catch (e) { /* no storage: ask settings.md each time */ }
   fetch('settings.md', { cache: 'no-cache' })
     .then((r) => (r.ok ? r.text() : ''))
     .then((text) => {
       const code = [...text.matchAll(/```js\r?\n([\s\S]*?)```/g)].map((m) => m[1]).join('\n');
-      if (/^\s*PHONE_PREVIEW\s*=\s*true\b/m.test(code)) {
-        location.replace('phone.html#' + encodeURIComponent(location.pathname + location.hash));
-      }
+      if (/^\s*PHONE_PREVIEW\s*=\s*true\b/m.test(code)) toFrame();
     })
     .catch(() => { /* no settings: no preview */ });
 })();

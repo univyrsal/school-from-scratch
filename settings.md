@@ -650,6 +650,12 @@ BODY_FONT = "Quicksand"
 BODY_FONT_WEIGHT = 500
 ```
 
+Longest a page stays hidden waiting for its fonts (and, opening at a section, its pictures) before it shows anyway. 3000 at most.
+
+```js
+PAGE_WAIT_LIMIT_MS = 1500
+```
+
 HEADING_FONT_SIZE is for headings on the separate pages, BODY_FONT_SIZE for the menu options. Both shrink on narrow screens.
 
 ```js

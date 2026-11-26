@@ -4,8 +4,11 @@
 // page, with one of them drawn as an outline instead of filled in: the odd
 // one out. The page can also use fonts of its own, different from the rest
 // of the site. Everything here is set in settings.md.
+//
+// The page waits for its fonts and its figures before it shows
+// (window.pageWaits, page.js).
 
-window.settingsLoaded.then(() => {
+window.pageWaits.push(window.settingsLoaded.then(() => {
   const root = document.documentElement.style;
 
   // ---- Fonts of its own ------------------------------------------------------
@@ -26,14 +29,14 @@ window.settingsLoaded.then(() => {
     root.setProperty('--body-font', `'${bodyFont}', 'Segoe UI', sans-serif`);
     root.setProperty('--body-weight', bodyWeight);
   }
-  loadGoogleFonts(families);
+  const fontsIn = loadGoogleFonts(families);
 
   // ---- The icons behind the words -------------------------------------------
   const layer = document.getElementById('icon-field');
   const main = document.querySelector('main');
-  if (!layer) return;
+  if (!layer) return fontsIn;
   const file = String(setting('PLAY_BACKGROUND_ICON', 'assets/person_icon.svg')).trim();
-  if (!file) return;
+  if (!file) return fontsIn;
 
   const HEIGHT = Math.max(8, setting('PLAY_ICON_HEIGHT', 200));  // how tall each icon is
   const GAP = Math.max(0, setting('PLAY_ICON_GAP', 20));         // space left between them
@@ -337,7 +340,9 @@ window.settingsLoaded.then(() => {
     }).observe(main);
   }
 
-  drawingReady.then(() => {
+  // Laid out once the words and every font are in, since they decide where
+  // the figures can go, so none move after the page shows.
+  const drawn = Promise.all([drawingReady, fontsIn, fontsArrived, window.pageTextLoaded]).then(() => {
     buildTitle();
     fillField();
   });
@@ -347,4 +352,5 @@ window.settingsLoaded.then(() => {
     clearTimeout(again);
     again = setTimeout(fillField, 150);
   });
-});
+  return Promise.all([fontsIn, drawn]);
+}));

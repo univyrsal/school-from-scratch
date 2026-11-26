@@ -3,8 +3,11 @@
 // file is written the same way as the section files. {SETTING_NAME} in it is
 // replaced with that setting's value, so something like a phone number is
 // only written in one place.
+//
+// The page waits for the words before it shows (window.pageWaits, page.js),
+// and so does anything placed around them (play.js): pageTextLoaded.
 
-window.settingsLoaded.then(() => {
+window.pageTextLoaded = window.settingsLoaded.then(() => {
   const box = document.querySelector('[data-text-file]');
   if (!box) return;
   const file = box.dataset.textFile;
@@ -12,7 +15,7 @@ window.settingsLoaded.then(() => {
   const fillIn = (text) => text.replace(/\{([A-Z][A-Z0-9_]*)\}/g, (all, name) =>
     (typeof window[name] === 'string' || typeof window[name] === 'number' ? String(window[name]) : all));
 
-  fetch(file, { cache: 'no-cache' })
+  return fetch(file, { cache: 'no-cache' })
     .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
     .then((text) => {
       box.innerHTML = withEmbeds(markdownToHtml(fillIn(text)),
@@ -24,3 +27,4 @@ window.settingsLoaded.then(() => {
       box.innerHTML = '<p>Coming soon.</p>';
     });
 });
+window.pageWaits.push(window.pageTextLoaded);

@@ -32,9 +32,13 @@ function loadSettings() {
 // weight, which every family on Google Fonts can answer.
 //
 // Each one is { family: "Jost", weights: [600] }; an empty family is skipped.
+//
+// Gives back a promise that's kept once the fonts have arrived, or once
+// PAGE_WAIT_LIMIT_MS has gone by, whichever is sooner: the page waits on it
+// before it shows, so its words never appear in a stand-in font first.
 function loadGoogleFonts(wanted) {
   const listed = wanted.filter((f) => f && f.family);
-  if (!listed.length) return;
+  if (!listed.length) return Promise.resolve();
   const address = (parts) => 'https://fonts.googleapis.com/css2?' + parts.map((p) =>
     'family=' + encodeURIComponent(p.family) +
     (p.weights && p.weights.length ? ':wght@' + p.weights.join(';') : '')).join('&') + '&display=swap';
@@ -92,6 +96,25 @@ function loadGoogleFonts(wanted) {
   };
   first.addEventListener('load', checkUp);
   first.addEventListener('error', checkUp); // turned down outright
+
+  // The sheet only says where the fonts are; each one is then fetched.
+  const arrived = new Promise((resolve) => {
+    first.addEventListener('load', () => {
+      if (!document.fonts) return resolve();
+      Promise.all(listed.flatMap((p) => (p.weights && p.weights.length ? p.weights : [400])
+        .map((w) => document.fonts.load(w + ' 1em "' + p.family + '"').catch(() => {}))))
+        .then(() => resolve());
+    });
+    first.addEventListener('error', () => resolve());
+  });
+  const wait = Math.max(0, setting('PAGE_WAIT_LIMIT_MS', 1500));
+  return Promise.race([arrived, new Promise((resolve) => setTimeout(resolve, wait))]);
+}
+
+// The colors from settings.md, noted down so the next page starts out in
+// them before settings.md has arrived (pagestart.js).
+function rememberColors(colors) {
+  try { localStorage.setItem('sfs-colors', JSON.stringify(colors)); } catch (e) { /* no storage */ }
 }
 
 function setting(name, fallback) {
@@ -115,25 +138,39 @@ function leadsToPlay(address) {
 // Other scripts on a page (payments.js) wait on this before reading settings.
 window.settingsLoaded = loadSettings();
 
+// What the page waits for before it shows (page.css hides it till then):
+// the settings and the fonts, plus anything the page's other scripts add
+// here as they start (pagetext.js adds its words).
+window.pageWaits = window.pageWaits || [];
+let fontsArrived = Promise.resolve();
+let leavingPage = false;
+
 window.settingsLoaded.then(() => {
   // The play's page, while it's switched off (PLAY_PAGE_ENABLED), sends
   // anyone who arrives on it to the home page.
   const PLAY_OFF = setting('PLAY_PAGE_ENABLED', true) === false;
   if (PLAY_OFF && leadsToPlay(location.pathname)) {
+    leavingPage = true;
     location.replace('index.html');
     return;
   }
 
   const root = document.documentElement.style;
-  root.setProperty('--bg', setting('BACKGROUND_COLOR', '#000000'));
-  root.setProperty('--fg', setting('TEXT_COLOR', '#ffffff'));
-  root.setProperty('--accent', setting('ACCENT_COLOR', '#dfeac0'));
+  const colors = {
+    bg: setting('BACKGROUND_COLOR', '#fffef7'),
+    fg: setting('TEXT_COLOR', '#0b1105'),
+    accent: setting('ACCENT_COLOR', '#dfeac0'),
+  };
+  root.setProperty('--bg', colors.bg);
+  root.setProperty('--fg', colors.fg);
+  root.setProperty('--accent', colors.accent);
+  rememberColors(colors);
 
   const HEADING_FONT = setting('HEADING_FONT', 'Lora');
   const HEADING_WEIGHT = setting('HEADING_FONT_WEIGHT', 600);
   const BODY_FONT = setting('BODY_FONT', 'Quicksand');
   const BODY_WEIGHT = setting('BODY_FONT_WEIGHT', 500);
-  loadGoogleFonts([
+  fontsArrived = loadGoogleFonts([
     { family: HEADING_FONT, weights: [HEADING_WEIGHT] },
     { family: BODY_FONT, weights: [BODY_WEIGHT] },
   ]);
@@ -193,7 +230,7 @@ window.settingsLoaded.then(() => {
     // On phones: a button in the corner and a menu from the side instead
     // (phonemenu.js, on the pages that load it).
     if (typeof setUpPhoneMenu === 'function') setUpPhoneMenu({ setting });
-    requestAnimationFrame(() => quickNav.classList.add('show'));
+    // (It slides down once the page shows: showPage below.)
   }
 
   // Which page is this? The file's own name, or (on 404.html) the address.
@@ -241,3 +278,19 @@ window.settingsLoaded.then(() => {
   }
   if (phone || showVenmo) document.getElementById('contact').hidden = false;
 });
+
+// Show the page once everything it waits for is in, or has failed: a
+// mistake above, or a file that didn't load, still shows the page. Then the
+// menu bar slides down, as it always has when a page opens.
+function showPage() {
+  if (leavingPage) return;
+  document.documentElement.classList.add('page-ready');
+  const quickNav = document.getElementById('quick-nav');
+  if (quickNav && document.getElementById('quick-list').childElementCount) {
+    requestAnimationFrame(() => quickNav.classList.add('show'));
+  }
+}
+window.settingsLoaded
+  .then(() => Promise.all([fontsArrived, ...window.pageWaits]))
+  .catch((err) => console.error(err))
+  .then(showPage);

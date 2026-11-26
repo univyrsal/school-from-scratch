@@ -2,8 +2,11 @@
 // in PAYMENTS_TEXT_FILE (sections/payments/payments.md), written in Markdown
 // like the section files. {SETTING_NAME} in that file is replaced with the
 // setting's value, so the Zelle tag only has to be written in one place.
+//
+// The page waits for the logo and the words before it shows
+// (window.pageWaits, page.js), so the word Zelle never shows first.
 
-window.settingsLoaded.then(() => {
+window.pageWaits.push(window.settingsLoaded.then(() => {
   const root = document.documentElement.style;
   root.setProperty('--zelle-logo-width', Math.max(40, setting('ZELLE_LOGO_WIDTH', 240)) + 'px');
   // Same rounded corners as the gallery photos (PHOTO_CORNER_RADIUS).
@@ -15,14 +18,19 @@ window.settingsLoaded.then(() => {
   // The logo replaces the word "Zelle" once it has loaded. If the file is
   // missing, the word stays. SHOW_ZELLE_LOGO = false hides both.
   const file = String(setting('ZELLE_LOGO', '')).trim();
+  let logoLoaded = null;
   if (!setting('SHOW_ZELLE_LOGO', true)) {
     document.querySelector('.zelle-mark').hidden = true;
   } else if (file) {
     const logo = document.getElementById('zelle-logo');
-    logo.onload = () => {
-      logo.hidden = false;
-      document.getElementById('zelle-word').hidden = true;
-    };
+    logoLoaded = new Promise((resolve) => {
+      logo.onload = () => {
+        logo.hidden = false;
+        document.getElementById('zelle-word').hidden = true;
+        resolve();
+      };
+      logo.onerror = () => resolve();
+    });
     logo.src = file;
   }
 
@@ -32,11 +40,12 @@ window.settingsLoaded.then(() => {
 
   const box = document.getElementById('pay-content');
   const textFile = String(setting('PAYMENTS_TEXT_FILE', 'sections/payments/payments.md')).trim();
-  fetch(textFile, { cache: 'no-cache' })
+  const words = fetch(textFile, { cache: 'no-cache' })
     .then((r) => (r.ok ? r.text() : Promise.reject(new Error('HTTP ' + r.status))))
     .then((text) => { box.innerHTML = markdownToHtml(fillIn(text)); })
     .catch((err) => {
       console.warn(textFile + ' could not be loaded (' + err.message + ').');
       box.innerHTML = '<p>Payment details are coming soon.</p>';
     });
-});
+  return Promise.all([logoLoaded, words]);
+}));

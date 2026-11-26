@@ -3,14 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <script src="phonepreview.js"></script>
+<script src="pagestart.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>The School From Scratch</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <style>
   :root {
-    --bg: #000;
-    --fg: #fff;
+    /* The colors from settings.md, until it arrives (pagestart.js puts in
+       the ones this device saw last time). */
+    --bg: #fffef7;
+    --fg: #0b1105;
+    --accent: #dfeac0;
     --muted: #aaa;
     --frame: rgba(255, 255, 255, 0.35);
     --heading-size: 64px;
@@ -33,6 +37,17 @@
     font-family: var(--body-font);
     font-weight: var(--body-weight);
   }
+  /* The page stays out of sight until it's ready (the script below adds
+     page-ready once the settings and fonts are in, the menu is built and
+     the sections are in place), so it's never seen half-made: in a stand-in
+     font, with the menu in the wrong order, or before it moves to the
+     section in the address. Only the background shows meanwhile. Should
+     that ever take more than 3 seconds, the page shows anyway. */
+  html:not(.page-ready) body {
+    opacity: 0;
+    animation: show-page-anyway 0s linear 3s forwards;
+  }
+  @keyframes show-page-anyway { to { opacity: 1; } }
   /* The scrollbar down the side is hidden unless SHOW_SCROLLBAR turns it on.
      Hidden is the way round that needs no waiting: the page starts this way
      and the class is added only if the setting asks for it, so the bar never
@@ -816,7 +831,127 @@ function setting(name, fallback) {
   return value;
 }
 
+// The colors, put in place as soon as settings.md is in, and noted down so
+// the next page starts out in them before it has arrived (pagestart.js).
+function applyColors() {
+  const colors = {
+    bg: setting('BACKGROUND_COLOR', '#fffef7'),
+    fg: setting('TEXT_COLOR', '#0b1105'),
+    accent: setting('ACCENT_COLOR', '#dfeac0'),
+  };
+  const root = document.documentElement.style;
+  root.setProperty('--bg', colors.bg);
+  root.setProperty('--fg', colors.fg);
+  root.setProperty('--accent', colors.accent);
+  try { localStorage.setItem('sfs-colors', JSON.stringify(colors)); } catch (e) { /* no storage */ }
+}
+
+// Fonts come from Google Fonts by name, so any family listed there works.
+// Asking Google Fonts for a weight a family doesn't have gets the whole
+// family turned down, and the words then fall back to Georgia or Segoe UI
+// with nothing said about it. So each family is checked once the sheet has
+// arrived, and any that didn't turn up is asked for again without naming a
+// weight. (Same as loadGoogleFonts in page.js, which this page doesn't load.)
+//
+// Gives back a promise that's kept once the fonts have arrived, or once
+// PAGE_WAIT_LIMIT_MS has gone by, whichever is sooner. The page is built
+// after that, since the menu's size depends on its font and the photos are
+// placed around the menu.
+function loadGoogleFonts(wanted) {
+  const listed = wanted.filter((f) => f && f.family);
+  if (!listed.length) return Promise.resolve();
+  const address = (parts) => 'https://fonts.googleapis.com/css2?' + parts.map((p) =>
+    'family=' + encodeURIComponent(p.family) +
+    (p.weights && p.weights.length ? ':wght@' + p.weights.join(';') : '')).join('&') + '&display=swap';
+  const add = (url) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = url;
+    document.head.appendChild(link);
+    return link;
+  };
+  const facesOf = (family) => [...(document.fonts || [])]
+    .filter((f) => String(f.family).replace(/^["']|["']$/g, '') === family);
+  const hasWeight = (faces, want) => faces.some((f) => {
+    const ends = String(f.weight).split(/\s+/).map(Number);
+    return ends.length > 1 ? want >= ends[0] && want <= ends[1] : ends[0] === want;
+  });
+  const first = add(address(listed));
+  const checkUp = () => {
+    if (!document.fonts) return;
+    const trouble = [];
+    for (const p of listed) {
+      const faces = facesOf(p.family);
+      const absent = faces.length
+        ? (p.weights || []).filter((w) => !hasWeight(faces, Number(w)))
+        : (p.weights || []);
+      if (!faces.length || absent.length) trouble.push({ family: p.family, absent, came: faces.length > 0 });
+    }
+    if (!trouble.length) return;
+    const again = add(address(trouble.map((p) => ({ family: p.family }))));
+    const lastWord = () => {
+      for (const p of trouble) {
+        const faces = facesOf(p.family);
+        if (!faces.length) {
+          console.warn('There is no font called "' + p.family + '" on Google Fonts, so the page fell ' +
+            'back to its ordinary font. Check the spelling against fonts.google.com — it has to match exactly.');
+        } else {
+          const have = [...new Set(faces.map((f) => String(f.weight)))].join(', ');
+          console.warn('The font "' + p.family + '" hasn\'t got weight ' + p.absent.join(' or ') +
+            ' on Google Fonts. It has ' + have + ', and the nearest of those is being used instead.');
+        }
+      }
+    };
+    again.addEventListener('load', lastWord);
+    again.addEventListener('error', lastWord);
+  };
+  first.addEventListener('load', checkUp);
+  first.addEventListener('error', checkUp);
+
+  // The sheet only says where the fonts are; each one is then fetched.
+  const arrived = new Promise((resolve) => {
+    first.addEventListener('load', () => {
+      if (!document.fonts) return resolve();
+      Promise.all(listed.flatMap((p) => (p.weights && p.weights.length ? p.weights : [400])
+        .map((w) => document.fonts.load(w + ' 1em "' + p.family + '"').catch(() => {}))))
+        .then(() => resolve());
+    });
+    first.addEventListener('error', () => resolve());
+  });
+  const wait = Math.max(0, setting('PAGE_WAIT_LIMIT_MS', 1500));
+  return Promise.race([arrived, new Promise((resolve) => setTimeout(resolve, wait))]);
+}
+
+function requestFonts() {
+  return loadGoogleFonts([
+    { family: setting('HEADING_FONT', 'Lora'), weights: [setting('HEADING_FONT_WEIGHT', 600)] },
+    // Bold (700) is also loaded for the bold words in the sections' text.
+    { family: setting('BODY_FONT', 'Quicksand'), weights: [...new Set([setting('BODY_FONT_WEIGHT', 500), 700])].sort((a, b) => a - b) },
+  ]);
+}
+
+// Show the page (it's hidden till now: the style at the top). afterShown:
+// anything to do once it shows, such as sliding the menu bar down.
+function showPage(afterShown) {
+  document.documentElement.classList.add('page-ready');
+  if (typeof afterShown === 'function') afterShown();
+}
+
 function startGallery() {
+  // The size the page is laid out for. Not window.innerWidth and
+  // innerHeight: on an iPhone those follow the part of the page that's
+  // pinch-zoomed into, and grow when Safari's toolbars tuck away during a
+  // scroll, and laying the page out again each time moved everything on it
+  // (the photos and the menu button flickered and shifted). The width is the
+  // page's own, which zooming in doesn't change; the height is the screen's
+  // with the toolbars showing (100svh), which scrolling doesn't change.
+  const heightProbe = document.createElement('div');
+  heightProbe.setAttribute('aria-hidden', 'true');
+  heightProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100vh;height:100svh;visibility:hidden;pointer-events:none';
+  document.body.appendChild(heightProbe);
+  const layoutW = () => document.documentElement.clientWidth || window.innerWidth;
+  const layoutH = () => heightProbe.offsetHeight || document.documentElement.clientHeight || window.innerHeight;
+
   const IMAGE_DIR = setting('PHOTO_FOLDER', 'photos/infinite_gallery/');
   // Small copies of the photos, used instead of the originals: a photo the
   // size of a postcard on screen doesn't need a 10 MB camera file. Each is
@@ -883,7 +1018,6 @@ function startGallery() {
   const CORNER_PERCENT = String(setting('PHOTO_CORNER_RADIUS_UNIT', 'pixels')).trim().toLowerCase().startsWith('percent');
 
   const rootStyle = document.documentElement.style;
-  rootStyle.setProperty('--accent', setting('ACCENT_COLOR', '#e8f0d4'));
   rootStyle.setProperty('--top-menu-slide-ms', Math.max(0, setting('TOP_MENU_SLIDE_MS', 350)) + 'ms');
   rootStyle.setProperty('--top-menu-height', Math.max(24, setting('TOP_MENU_HEIGHT', 64)) + 'px');
   rootStyle.setProperty('--top-menu-text-size', Math.max(8, setting('TOP_MENU_TEXT_SIZE', 17)) + 'px');
@@ -894,75 +1028,12 @@ function startGallery() {
   const quickListEl = document.getElementById('quick-list');
   quickListEl.classList.toggle('underline', setting('TOP_MENU_UNDERLINE_ON_HOVER', true));
   quickListEl.classList.toggle('arrow-up', setting('TOP_MENU_ARROW_WHEN_MOVING_UP', true));
-  rootStyle.setProperty('--bg', setting('BACKGROUND_COLOR', '#000000'));
-  rootStyle.setProperty('--fg', setting('TEXT_COLOR', '#ffffff'));
-
-  // Fonts come from Google Fonts by name, so any family listed there works.
+  // (The colors and fonts were put in place before this: applyColors and
+  // requestFonts, above.)
   const HEADING_FONT = setting('HEADING_FONT', 'Lora');
   const HEADING_WEIGHT = setting('HEADING_FONT_WEIGHT', 600);
   const BODY_FONT = setting('BODY_FONT', 'Quicksand');
   const BODY_WEIGHT = setting('BODY_FONT_WEIGHT', 500);
-  // Asking Google Fonts for a weight a family doesn't have gets the whole
-  // family turned down, and the words then fall back to Georgia or Segoe UI
-  // with nothing said about it. So each family is checked once the sheet has
-  // arrived, and any that didn't turn up is asked for again without naming a
-  // weight. (Same as loadGoogleFonts in page.js, which this page doesn't load.)
-  const askForFonts = (wanted) => {
-    const listed = wanted.filter((f) => f && f.family);
-    if (!listed.length) return;
-    const address = (parts) => 'https://fonts.googleapis.com/css2?' + parts.map((p) =>
-      'family=' + encodeURIComponent(p.family) +
-      (p.weights && p.weights.length ? ':wght@' + p.weights.join(';') : '')).join('&') + '&display=swap';
-    const add = (url) => {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = url;
-      document.head.appendChild(link);
-      return link;
-    };
-    const facesOf = (family) => [...(document.fonts || [])]
-      .filter((f) => String(f.family).replace(/^["']|["']$/g, '') === family);
-    const hasWeight = (faces, want) => faces.some((f) => {
-      const ends = String(f.weight).split(/\s+/).map(Number);
-      return ends.length > 1 ? want >= ends[0] && want <= ends[1] : ends[0] === want;
-    });
-    const first = add(address(listed));
-    const checkUp = () => {
-      if (!document.fonts) return;
-      const trouble = [];
-      for (const p of listed) {
-        const faces = facesOf(p.family);
-        const absent = faces.length
-          ? (p.weights || []).filter((w) => !hasWeight(faces, Number(w)))
-          : (p.weights || []);
-        if (!faces.length || absent.length) trouble.push({ family: p.family, absent, came: faces.length > 0 });
-      }
-      if (!trouble.length) return;
-      const again = add(address(trouble.map((p) => ({ family: p.family }))));
-      const lastWord = () => {
-        for (const p of trouble) {
-          const faces = facesOf(p.family);
-          if (!faces.length) {
-            console.warn('There is no font called "' + p.family + '" on Google Fonts, so the page fell ' +
-              'back to its ordinary font. Check the spelling against fonts.google.com — it has to match exactly.');
-          } else {
-            const have = [...new Set(faces.map((f) => String(f.weight)))].join(', ');
-            console.warn('The font "' + p.family + '" hasn\'t got weight ' + p.absent.join(' or ') +
-              ' on Google Fonts. It has ' + have + ', and the nearest of those is being used instead.');
-          }
-        }
-      };
-      again.addEventListener('load', lastWord);
-      again.addEventListener('error', lastWord);
-    };
-    first.addEventListener('load', checkUp);
-    first.addEventListener('error', checkUp);
-  };
-  askForFonts([
-    { family: HEADING_FONT, weights: [HEADING_WEIGHT] },
-    // Bold (700) is also loaded for the bold words in the sections' text.
-    { family: BODY_FONT, weights: [...new Set([BODY_WEIGHT, 700])].sort((a, b) => a - b) },
-  ]);
   rootStyle.setProperty('--heading-font', `'${HEADING_FONT}', Georgia, serif`);
   rootStyle.setProperty('--heading-weight', HEADING_WEIGHT);
   rootStyle.setProperty('--body-font', `'${BODY_FONT}', 'Segoe UI', sans-serif`);
@@ -2094,7 +2165,8 @@ function startGallery() {
     // In the phone preview (phone.html) the window is the computer's, not
     // the phone-sized frame's, so the two widths say nothing about zoom.
     if (window.name === 'phone-preview') return 1;
-    const z = window.outerWidth / window.innerWidth;
+    // (The page's own width, so pinch-zooming on a phone doesn't count.)
+    const z = window.outerWidth / layoutW();
     // Below 1.05 is a scrollbar or window border, not zoom (the smallest
     // zoom step is 110%).
     return Number.isFinite(z) && z >= 1.05 ? Math.min(z, 5) : 1;
@@ -2103,7 +2175,7 @@ function startGallery() {
     // Fit the menu to the window as it would be at 100%, so browser zoom
     // isn't cancelled out by shrinking the page to match.
     const zoom = browserZoom();
-    const W = window.innerWidth * zoom, H = window.innerHeight * zoom;
+    const W = layoutW() * zoom, H = layoutH() * zoom;
     const fit = Math.min(1, (W - 32) / menu.offsetWidth, (H - 120) / menu.offsetHeight);
     return clamp(fit, MIN_SCALE, 1);
   }
@@ -2144,10 +2216,10 @@ function startGallery() {
   // W and H: the size the page is laid out for. Browser-zoomed, that's the
   // window as it is at 100%, so the page is the 100% page made bigger, like
   // a picture: nothing rewraps or moves, and it scrolls sideways as well.
-  // screenW and screenH: the window as it is now.
+  // screenW and screenH: the window as it is now (layoutW and layoutH).
   function readGeometry() {
     const zoom = browserZoom();
-    const screenW = window.innerWidth, screenH = window.innerHeight;
+    const screenW = layoutW(), screenH = layoutH();
     const W = Math.round(screenW * zoom), H = Math.round(screenH * zoom), s = homeScale();
     return { W, H, screenW, screenH, s, top: H / 2 + Math.min(ABOVE_HOME, END_DISTANCE) * s };
   }
@@ -2156,7 +2228,7 @@ function startGallery() {
   function applyZoomPicture() {
     const zoom = browserZoom();
     const html = document.documentElement;
-    const W = Math.round(window.innerWidth * zoom);
+    const W = Math.round(layoutW() * zoom);
     html.classList.toggle('zoom-picture', zoom > 1);
     html.classList.toggle('wider-than-640', zoom > 1 && W > 640);
     html.classList.toggle('wider-than-480', zoom > 1 && W > 480);
@@ -2215,18 +2287,28 @@ function startGallery() {
         }
       }
       readPhotoEls = kept;
-      readLayer.replaceChildren(...els);
+      // Photos that stay are left in place on the page, only moved when
+      // they need to: one taken off and put back can blank for a moment
+      // (on an iPhone especially) while it's drawn again.
+      const staying = new Set(els);
+      for (const el of [...readLayer.children]) if (!staying.has(el)) el.remove();
+      let at = readLayer.firstElementChild;
+      for (const el of els) {
+        if (el === at) at = at.nextElementSibling;
+        else readLayer.insertBefore(el, at);
+      }
       stats.photos = els.length;
     }
     stats.mode = 'read mode: normal page scrolling';
     // Keep the same part of the page on screen when the window is resized.
     const left = Math.max(0, g.W / 2 + worldAtMiddle * g.s - g.screenW / 2);
-    if (anchor && pastHome) {
-      window.scrollTo({ left, top: anchor.offsetTop + anchorOffset, behavior: 'instant' });
-    } else if (worldAtTop !== null) {
-      window.scrollTo({ left, top: g.top + worldAtTop * g.s, behavior: 'instant' });
-    } else {
-      window.scrollTo({ left, top: window.scrollY, behavior: 'instant' });
+    let top = window.scrollY;
+    if (anchor && pastHome) top = anchor.offsetTop + anchorOffset;
+    else if (worldAtTop !== null) top = g.top + worldAtTop * g.s;
+    // Only if the page has moved under the screen: scrolling it otherwise
+    // would stop a finger's fling for nothing.
+    if (Math.abs(top - window.scrollY) >= 1 || Math.abs(left - window.scrollX) >= 1) {
+      window.scrollTo({ left, top, behavior: 'instant' });
     }
     readFrame();
   }
@@ -2290,6 +2372,22 @@ function startGallery() {
       });
       sectionEls.forEach((el) => observer.observe(el));
     }
+  }
+
+  // Some sections' pictures, loaded straight away; kept once they're in (or
+  // failed), or after PAGE_WAIT_LIMIT_MS, whichever is sooner.
+  function picturesArrived(sections) {
+    const pictures = sections.flatMap((section) => [...section.querySelectorAll('img')]);
+    if (!pictures.length) return Promise.resolve();
+    const arrived = pictures.map((img) => {
+      img.loading = 'eager';
+      return img.complete ? null : new Promise((resolve) => {
+        img.addEventListener('load', resolve, { once: true });
+        img.addEventListener('error', resolve, { once: true });
+      });
+    });
+    const wait = Math.max(0, setting('PAGE_WAIT_LIMIT_MS', 1500));
+    return Promise.race([Promise.all(arrived), new Promise((resolve) => setTimeout(resolve, wait))]);
   }
 
   // Phone number and Venmo logo (same settings as the Cost page).
@@ -2691,10 +2789,12 @@ function startGallery() {
   // On phones the bar becomes a button in the corner and a menu that slides
   // out from the side (phonemenu.js). Zooming in on a computer doesn't count
   // as a phone: the page is laid out for the window as it is at 100%.
-  setUpPhoneMenu({ setting, layoutWidth: () => window.innerWidth * browserZoom() });
+  setUpPhoneMenu({ setting, layoutWidth: () => layoutW() * browserZoom() });
   let quickShown = false;
   // originX/originY: where the menu's centre is on screen; scale: the zoom.
   function updateQuickNav(originX, originY, scale, W, H) {
+    // Not while the page is still hidden: the bar slides down once it shows.
+    if (!document.documentElement.classList.contains('page-ready')) return;
     const hw = menuHalfW * scale, hh = menuHalfH * scale;
     const menuOnScreen = originX + hw > 0 && originX - hw < W && originY + hh > 0 && originY - hh < H;
     if (menuOnScreen === !quickShown) return;
@@ -2716,6 +2816,8 @@ function startGallery() {
   // ---- Start --------------------------------------------------------------
   if (READ_MODE) applyZoomPicture();
   measureMenu();
+  // What the page waits for before it shows, and what to do once it has.
+  let ready;
   if (READ_MODE) {
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     document.documentElement.classList.remove('grid-merged'); // grid gets its own layer here
@@ -2727,7 +2829,15 @@ function startGallery() {
       requestAnimationFrame(() => { scrollQueued = false; readFrame(); });
     }, { passive: true });
     let resizeTimer = 0;
+    // Laid out again only when the size it's laid out for changes (layoutW,
+    // layoutH, browser zoom): not when an iPhone's toolbars tuck away or the
+    // page is pinch-zoomed, which change the window but not that.
+    const layoutKey = () => layoutW() + 'x' + layoutH() + '@' + browserZoom();
+    let laidOutFor = layoutKey();
     window.addEventListener('resize', () => {
+      const key = layoutKey();
+      if (key === laidOutFor) return;
+      laidOutFor = key;
       // Straight away, before the browser draws the zoomed page: otherwise
       // the text rewraps to the narrower window for a moment first.
       applyZoomPicture();
@@ -2736,10 +2846,29 @@ function startGallery() {
     });
     buildReadPage();
     scrollToHash();
-    loadSectionTexts().then((texts) => {
+    // Shown once the sections are in and the page is at the one named in
+    // the address (#cost), so it doesn't show the menu first and then jump.
+    // Its pictures, and those of every section above it, are waited for
+    // too: a section grows when its pictures arrive, which would push the
+    // words down, or move the photos about, once the page is showing.
+    ready = loadSectionTexts().then((texts) => {
       buildSections(texts);
       buildReadPage();
       if (location.hash) scrollToHash();
+      const target = sectionEls.find((el) => '#' + el.id === decodeURIComponent(location.hash));
+      return picturesArrived(target ? sectionEls.slice(0, sectionEls.indexOf(target) + 1) : []);
+    }).then(() => {
+      buildReadPage();
+      if (location.hash) scrollToHash();
+      return () => {
+        requestAnimationFrame(readFrame);
+        // The other sections' pictures, soon after: a section grows when
+        // its pictures arrive, and the photos around it are placed again,
+        // which is best done well before anyone scrolls down to it.
+        setTimeout(() => {
+          for (const img of sectionsLayer.querySelectorAll('img[loading="lazy"]')) img.loading = 'eager';
+        }, 1000);
+      };
     });
     // Once the fonts arrive the text changes height; a visitor who arrived
     // at a section (#cost) is put back at its start.
@@ -2775,10 +2904,18 @@ function startGallery() {
       photos = list;
       render();
     });
+    ready = () => requestRender();
   }
+  return ready;
 }
 
-loadSettings().then(startGallery);
+// Settings, then colors and fonts, then the page is built; it shows once
+// it's ready, or if anything along the way goes wrong.
+loadSettings()
+  .then(() => { applyColors(); return requestFonts(); })
+  .then(startGallery)
+  .catch((err) => console.error(err))
+  .then(showPage);
 </script>
 </body>
 </html>

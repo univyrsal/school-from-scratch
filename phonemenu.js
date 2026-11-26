@@ -76,9 +76,11 @@ function setUpPhoneMenu({ setting, layoutWidth }) {
   }
   setOpen(false);
 
-  // Phone or not: decided by the width the page is laid out for.
+  // Phone or not: decided by the width the page is laid out for. (The
+  // page's own width, not window.innerWidth: on an iPhone that shrinks while
+  // the page is pinch-zoomed, which could swap the bar for the button.)
   function check() {
-    const width = layoutWidth ? layoutWidth() : window.innerWidth;
+    const width = layoutWidth ? layoutWidth() : (document.documentElement.clientWidth || window.innerWidth);
     const phone = width < below;
     html.classList.toggle('phone-menu', phone);
     if (!phone && open) setOpen(false);

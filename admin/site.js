@@ -325,6 +325,9 @@ window.startSiteEditor = function startSiteEditor(P) {
     frameWin.addEventListener('scroll', hideSpot, { passive: true });
     frameWin.addEventListener('scroll', watchBar, { passive: true });
     watchBar();
+    // The page shows (and its bar slides down) once its fonts are in, which
+    // can be a little after the frame has loaded: watch the bar then too.
+    new MutationObserver(watchBar).observe(frameDoc.documentElement, { attributes: true, attributeFilter: ['class'] });
     // "Click to edit" follows the pointer over words that can be edited (not
     // the ones being edited) and over the photos. The frame fills the window,
     // so a spot in it is the same spot out here.

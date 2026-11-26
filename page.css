@@ -150,6 +150,9 @@ main.payments {
   text-align: center;
 }
 .pay-content p { margin: 0 0 1em; }
+/* An email address never breaks onto a second line; pagetext.js makes it
+   smaller where it wouldn't fit the line. */
+.pay-content .email { white-space: nowrap; }
 /* An extra empty line in the text file. */
 .pay-content .md-space { height: 1em; margin: 0; }
 /* A list with empty lines between its items sits a little further apart. */

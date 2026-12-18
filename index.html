@@ -940,17 +940,33 @@ function showPage(afterShown) {
 function startGallery() {
   // The size the page is laid out for. Not window.innerWidth and
   // innerHeight: on an iPhone those follow the part of the page that's
-  // pinch-zoomed into, and grow when Safari's toolbars tuck away during a
+  // pinch-zoomed into, and grow when the browser's bars tuck away during a
   // scroll, and laying the page out again each time moved everything on it
   // (the photos and the menu button flickered and shifted). The width is the
   // page's own, which zooming in doesn't change; the height is the screen's
-  // with the toolbars showing (100svh), which scrolling doesn't change.
+  // with the bars showing (100svh).
+  //
+  // On a phone that height is taken once, and again only when the width
+  // changes (the phone turned round). Safari keeps 100svh still while
+  // scrolling, but other browsers don't: in the Google app's it follows the
+  // bars as they slide in and out, and the page was laid out again dozens of
+  // times a minute, jumping and freezing for a moment each time. On a
+  // computer a new height is the window being resized, so it's measured
+  // fresh each time, as before.
   const heightProbe = document.createElement('div');
   heightProbe.setAttribute('aria-hidden', 'true');
   heightProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100vh;height:100svh;visibility:hidden;pointer-events:none';
   document.body.appendChild(heightProbe);
   const layoutW = () => document.documentElement.clientWidth || window.innerWidth;
-  const layoutH = () => heightProbe.offsetHeight || document.documentElement.clientHeight || window.innerHeight;
+  const measureH = () => heightProbe.offsetHeight || document.documentElement.clientHeight || window.innerHeight;
+  const TOUCH_SCREEN = matchMedia('(hover: none) and (pointer: coarse)').matches;
+  let heldH = 0, heldForW = -1;
+  const layoutH = () => {
+    if (!TOUCH_SCREEN) return measureH();
+    const w = layoutW();
+    if (w !== heldForW) { heldForW = w; heldH = measureH(); }
+    return heldH;
+  };
 
   const IMAGE_DIR = setting('PHOTO_FOLDER', 'photos/infinite_gallery/');
   // Small copies of the photos, used instead of the originals: a photo the

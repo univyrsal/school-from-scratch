@@ -20,6 +20,10 @@ html, body {
   font-family: var(--body-font);
   font-weight: var(--body-weight);
 }
+/* Text stays the size the settings give it. Left to itself, an iPhone turned
+   sideways makes text bigger, and in some apps (Google's) by a different
+   amount each time the bars slide in or out, so the words kept rewrapping. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* The page stays out of sight until it's ready (page.js adds page-ready once
    the settings, fonts and words are in), so it's never seen half-made: in a
    stand-in font, or with its words or menu still to come. Only the

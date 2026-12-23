@@ -37,6 +37,11 @@
     font-family: var(--body-font);
     font-weight: var(--body-weight);
   }
+  /* Text stays the size the settings give it. Left to itself, an iPhone
+     turned sideways makes text bigger, and in some apps (Google's) by a
+     different amount each time the bars slide in or out, so the sections
+     kept changing height and the page laid itself out again and jumped. */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   /* The page stays out of sight until it's ready (the script below adds
      page-ready once the settings and fonts are in, the menu is built and
      the sections are in place), so it's never seen half-made: in a stand-in
